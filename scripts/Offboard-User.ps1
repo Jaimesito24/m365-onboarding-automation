@@ -24,6 +24,7 @@
     ./scripts/Offboard-User.ps1 -UserPrincipalName alex.example@<your-domain>.onmicrosoft.com -WhatIf
 
     Previews the offboarding and writes the user's current groups and licenses to the log. Nothing is changed.
+    The preview is saved as logs/offboard-preview-<timestamp>.log.
 
 .EXAMPLE
     ./scripts/Offboard-User.ps1 -UserPrincipalName alex.example@<your-domain>.onmicrosoft.com
@@ -48,6 +49,14 @@ $ErrorActionPreference = 'Stop'
 
 Start-LabLog -Name 'offboard'
 
+# Logged first, so anyone reading the log knows straight away whether this run changed anything.
+if ($WhatIfPreference) {
+    Write-Log -Level WHATIF 'Mode: PREVIEW (-WhatIf). No changes will be made.'
+}
+else {
+    Write-Log 'Mode: LIVE. Changes will be made.'
+}
+
 try {
     Connect-Lab
 
@@ -65,14 +74,29 @@ try {
     # Steps 1 and 2: cut off access before anything else.
     # Block first, then revoke, as Microsoft recommends. If sessions were revoked first, the
     # user could sign in again and get new tokens before the block took effect.
+    # ShouldProcess returns $false in two cases: a -WhatIf preview, or the admin answered No
+    # to -Confirm. PowerShell's own "What if:" line only goes to the screen, so every
+    # ShouldProcess below logs both cases. That keeps the log a full record of the run.
     if ($PSCmdlet.ShouldProcess($upn, 'Block sign-in')) {
         Update-MgUser -UserId $user.Id -AccountEnabled:$false
         Write-Log 'Blocked sign-in.'
+    }
+    elseif ($WhatIfPreference) {
+        Write-Log -Level WHATIF "Would block sign-in for $upn."
+    }
+    else {
+        Write-Log -Level WARN "Skipped by user: Block sign-in on $upn."
     }
 
     if ($PSCmdlet.ShouldProcess($upn, 'Revoke sign-in sessions')) {
         Revoke-MgUserSignInSession -UserId $user.Id | Out-Null
         Write-Log 'Revoked sign-in sessions.'
+    }
+    elseif ($WhatIfPreference) {
+        Write-Log -Level WHATIF "Would revoke sign-in sessions for $upn."
+    }
+    else {
+        Write-Log -Level WARN "Skipped by user: Revoke sign-in sessions on $upn."
     }
 
     # Step 3: audit trail. Recorded before anything is removed, so the log shows exactly
@@ -105,6 +129,12 @@ try {
             Remove-MgGroupMemberByRef -GroupId $group.Id -DirectoryObjectId $user.Id
             Write-Log "Removed from group '$groupName'."
         }
+        elseif ($WhatIfPreference) {
+            Write-Log -Level WHATIF "Would remove $upn from group '$groupName'."
+        }
+        else {
+            Write-Log -Level WARN "Skipped by user: Remove $upn from group on '$groupName'."
+        }
     }
 
     # Step 5: remove directly assigned licenses.
@@ -124,12 +154,29 @@ try {
             Set-MgUserLicense -UserId $user.Id -AddLicenses @() -RemoveLicenses $directSkuIds | Out-Null
             Write-Log "Removed licenses: $directNames."
         }
+        elseif ($WhatIfPreference) {
+            Write-Log -Level WHATIF "Would remove licenses $directNames from $upn."
+        }
+        else {
+            Write-Log -Level WARN "Skipped by user: Remove licenses: $directNames on $upn."
+        }
     }
 
     # Step 6: delete the user, only when asked to.
-    if ($DeleteUser -and $PSCmdlet.ShouldProcess($upn, 'Delete user (restorable for 30 days)')) {
-        Remove-MgUser -UserId $user.Id
-        Write-Log 'Deleted user. It can be restored from Deleted users for 30 days.'
+    # -DeleteUser is checked on its own first. If it were combined with ShouldProcess in one
+    # condition, a run without -DeleteUser would fall into the branches below and wrongly log
+    # "Would delete user" or "Skipped by user".
+    if ($DeleteUser) {
+        if ($PSCmdlet.ShouldProcess($upn, 'Delete user (restorable for 30 days)')) {
+            Remove-MgUser -UserId $user.Id
+            Write-Log 'Deleted user. It can be restored from Deleted users for 30 days.'
+        }
+        elseif ($WhatIfPreference) {
+            Write-Log -Level WHATIF "Would delete user $upn (restorable for 30 days)."
+        }
+        else {
+            Write-Log -Level WARN "Skipped by user: Delete user (restorable for 30 days) on $upn."
+        }
     }
 
     if ($WhatIfPreference) {

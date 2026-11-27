@@ -39,6 +39,7 @@
     ./scripts/Onboard-User.ps1 -FirstName Alex -LastName Example -Department Sales -WhatIf
 
     Previews onboarding alex.example@<your-domain>.onmicrosoft.com. Nothing is changed.
+    The preview is saved as logs/onboard-preview-<timestamp>.log.
 
 .EXAMPLE
     ./scripts/Onboard-User.ps1 -FirstName Alex -LastName Example -Department Sales -JobTitle 'Account Manager'
@@ -138,6 +139,14 @@ function Get-RandomPassword {
 
 Start-LabLog -Name 'onboard'
 
+# Logged first, so anyone reading the log knows straight away whether this run changed anything.
+if ($WhatIfPreference) {
+    Write-Log -Level WHATIF 'Mode: PREVIEW (-WhatIf). No changes will be made.'
+}
+else {
+    Write-Log 'Mode: LIVE. Changes will be made.'
+}
+
 # Declared before try so that catch and finally can tell whether the user was created.
 $newUser = $null
 $password = $null
@@ -207,6 +216,9 @@ try {
     Write-Log 'All checks passed.'
 
     # Step 3: create the user.
+    # ShouldProcess returns $false in two cases: a -WhatIf preview, or the admin answered No
+    # to -Confirm. PowerShell's own "What if:" line only goes to the screen, so every
+    # ShouldProcess below logs both cases. That keeps the log a full record of the run.
     if ($PSCmdlet.ShouldProcess($upn, 'Create user')) {
         $password = Get-RandomPassword -Length 16
         $userParams = @{
@@ -230,6 +242,12 @@ try {
         $newUser = New-MgUser @userParams
         Write-Log "Created user $upn (id $($newUser.Id))."
     }
+    elseif ($WhatIfPreference) {
+        Write-Log -Level WHATIF "Would create user $upn."
+    }
+    else {
+        Write-Log -Level WARN "Skipped by user: Create user on $upn."
+    }
 
     # Step 4: assign the license. Retried because the new user may not be visible yet.
     if ($PSCmdlet.ShouldProcess($upn, "Assign license $LicenseSku")) {
@@ -237,6 +255,12 @@ try {
             Set-MgUserLicense -UserId $newUser.Id -AddLicenses @(@{ SkuId = $sku.SkuId }) -RemoveLicenses @() | Out-Null
         }
         Write-Log "Assigned license $LicenseSku."
+    }
+    elseif ($WhatIfPreference) {
+        Write-Log -Level WHATIF "Would assign license $LicenseSku to $upn."
+    }
+    else {
+        Write-Log -Level WARN "Skipped by user: Assign license $LicenseSku on $upn."
     }
 
     # Step 5: add the user to each group and the team. Retried for the same reason as step 4.
@@ -246,6 +270,12 @@ try {
                 New-MgGroupMember -GroupId $group.Id -DirectoryObjectId $newUser.Id
             }
             Write-Log "Added to group '$($group.DisplayName)'."
+        }
+        elseif ($WhatIfPreference) {
+            Write-Log -Level WHATIF "Would add $upn to group '$($group.DisplayName)'."
+        }
+        else {
+            Write-Log -Level WARN "Skipped by user: Add $upn as a member on '$($group.DisplayName)'."
         }
     }
 

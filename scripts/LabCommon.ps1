@@ -27,7 +27,7 @@ $script:LogFile = $null
 function Start-LabLog {
     <#
     .SYNOPSIS
-        Creates logs/<Name>-<yyyyMMdd-HHmmss>.log for this run.
+        Creates logs/<Name>-<yyyyMMdd-HHmmss>.log for this run, or logs/<Name>-preview-<yyyyMMdd-HHmmss>.log for a -WhatIf preview.
     #>
     # PSScriptAnalyzer expects Start-* functions to support -WhatIf. This one must not:
     # a preview run still needs its log, and creating a local file changes nothing in the tenant.
@@ -40,7 +40,12 @@ function Start-LabLog {
 
     $repoRoot = Split-Path -Path $PSScriptRoot -Parent
     $logFolder = Join-Path -Path $repoRoot -ChildPath 'logs'
-    $fileName = '{0}-{1}.log' -f $Name, (Get-Date -Format 'yyyyMMdd-HHmmss')
+    $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+
+    # $WhatIfPreference is $true when the calling script was run with -WhatIf. This file is
+    # dot-sourced, so this function sees the script's value. "preview" in the file name lets
+    # an admin tell a preview log from a real one in a folder listing, without opening it.
+    $fileName = if ($WhatIfPreference) { "$Name-preview-$timestamp.log" } else { "$Name-$timestamp.log" }
 
     # -WhatIf:$false and -Confirm:$false stop a -WhatIf or -Confirm run of the main script
     # from skipping or prompting for the log itself.
@@ -55,13 +60,16 @@ function Write-Log {
     <#
     .SYNOPSIS
         Writes one timestamped line to the screen and to the log file.
+    .DESCRIPTION
+        WHATIF marks a change that a -WhatIf preview would have made. PowerShell's own
+        "What if:" lines only go to the screen, so WHATIF lines are how a preview gets into the log.
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
         [string]$Message,
 
-        [ValidateSet('INFO', 'WARN', 'ERROR')]
+        [ValidateSet('INFO', 'WARN', 'ERROR', 'WHATIF')]
         [string]$Level = 'INFO'
     )
 
@@ -69,7 +77,19 @@ function Write-Log {
 
     # Write-Information instead of Write-Host: it shows on screen the same way, but it can be
     # captured or silenced by the caller, and PSScriptAnalyzer does not flag it.
-    Write-Information -MessageData $line -InformationAction Continue
+    # For color, it is given a HostInformationMessage, the same object Write-Host sends behind
+    # the scenes. The color is only on screen; the log file gets plain text.
+    $messageData = $line
+    if ($Level -eq 'WHATIF') {
+        $messageData = [System.Management.Automation.HostInformationMessage]@{
+            Message         = $line
+            ForegroundColor = [ConsoleColor]::Cyan
+            # Without this, PowerShell fills in a black background, which shows as a dark band
+            # on a light terminal theme. Passing the console's own background is what Write-Host does.
+            BackgroundColor = $Host.UI.RawUI.BackgroundColor
+        }
+    }
+    Write-Information -MessageData $messageData -InformationAction Continue
 
     if ($script:LogFile) {
         Add-Content -Path $script:LogFile -Value $line -WhatIf:$false -Confirm:$false
