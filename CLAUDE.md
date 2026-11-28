@@ -51,8 +51,8 @@ CLAUDE.md
 ### LabCommon.ps1 (dot-sourced by both scripts)
 
 - `$script:RequiredScopes`: `User.ReadWrite.All`, `Group.ReadWrite.All`, `GroupMember.Read.All`, `Organization.Read.All`
-- `Start-LabLog -Name`: creates `logs/<name>-<yyyyMMdd-HHmmss>.log`
-- `Write-Log -Message -Level INFO|WARN|ERROR`: one timestamped line to the screen and the log file
+- `Start-LabLog -Name`: creates `logs/<name>-<yyyyMMdd-HHmmss>.log`, or `logs/<name>-preview-<yyyyMMdd-HHmmss>.log` when `$WhatIfPreference` is true
+- `Write-Log -Message -Level INFO|WARN|ERROR|WHATIF`: one timestamped line to the screen and the log file. WHATIF is shown in cyan on screen; the log file gets plain text
 - `Connect-Lab`: calls `Connect-MgGraph` only if there is no session or a scope is missing; logs the tenant and account
 - `Invoke-WithRetry -Action -Description`: up to 5 tries, 5 seconds apart, because a brand-new user can take a few seconds to appear everywhere
 
@@ -83,6 +83,11 @@ Parameters: `-UserPrincipalName` (required), `-DeleteUser` (switch).
 
 - `[CmdletBinding(SupportsShouldProcess)]` on both scripts, and every change wrapped in `$PSCmdlet.ShouldProcess`, so `-WhatIf` previews everything.
 - Logging commands use `-WhatIf:$false`, so a preview run still writes its log.
+- Right after the log starts, each script logs `Mode: PREVIEW (-WhatIf). No changes will be made.` at WHATIF level, or `Mode: LIVE. Changes will be made.` at INFO level.
+- The log must contain every change the terminal shows. Every `$PSCmdlet.ShouldProcess` block has two extra branches:
+  - `elseif ($WhatIfPreference)`: logs the same action and target at WHATIF level, for example `Would create user <upn>`.
+  - `else` (the admin answered No to `-Confirm`): logs `Skipped by user: <action> on <target>` at WARN level.
+- Keep any extra condition, like `-DeleteUser`, in its own outer `if`. Combining it with `ShouldProcess` in one condition would send runs without that switch into the WHATIF or WARN branch.
 - `$ErrorActionPreference = 'Stop'`, with a `try`/`catch` that logs the error and rethrows it.
 - Comment-based help (`.SYNOPSIS`, `.DESCRIPTION`, `.EXAMPLE`) at the top of each script.
 - Approved PowerShell verbs only (`Get-Verb`), and PSScriptAnalyzer must pass with no warnings.
@@ -91,7 +96,7 @@ Parameters: `-UserPrincipalName` (required), `-DeleteUser` (switch).
 ## Testing and CI
 
 - Pester 5 tests mock every `Mg` command and never touch a real tenant.
-- Test at least: `-WhatIf` makes no changes; onboarding stops before creating anything when a group is missing, the license has no free seats, or the user already exists; offboarding blocks sign-in before revoking sessions; offboarding skips dynamic groups; the temporary password never appears in the log file.
+- Test at least: `-WhatIf` makes no changes; a `-WhatIf` run writes a `-preview-` log with one WHATIF line per change; onboarding stops before creating anything when a group is missing, the license has no free seats, or the user already exists; offboarding blocks sign-in before revoking sessions; offboarding skips dynamic groups; the temporary password never appears in the log file.
 - `.github/workflows/ci.yml` runs on `ubuntu-latest`, installs Pester and PSScriptAnalyzer, runs the analyzer on `scripts/`, then runs `Invoke-Pester`. The build fails on any analyzer warning or failed test.
 
 ## Docs

@@ -1,6 +1,0 @@
-2026-11-27 15:50:26 [INFO] Log file: /Users/jaime/Desktop/m365-onboarding-automation/logs/onboard-20261127-155026.log
-2026-11-27 15:50:26 [INFO] Signing in to Microsoft Graph...
-2026-11-27 15:50:26 [INFO] Connected to tenant fb3bfaef-4e8b-46dd-aec0-c1cae469e61c as jaime@nieveslab.onmicrosoft.com.
-2026-11-27 15:50:28 [INFO] Onboarding Ana Rivera as ana.rivera@nieveslab.onmicrosoft.com.
-2026-11-27 15:50:30 [INFO] All checks passed.
-2026-11-27 15:50:30 [INFO] Preview finished. No changes were made.

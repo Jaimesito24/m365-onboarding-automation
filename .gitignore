@@ -1,0 +1,6 @@
+# Run logs record the tenant ID and the admin account that signed in,
+# so they stay on the machine that ran the script and never go to GitHub.
+logs/
+
+# Also catches a log saved outside logs/, for example a PowerShell transcript.
+*.log
